@@ -13,31 +13,36 @@
       <dt>{% translate "Database" %}</dt>
       <dd>{{ alias }}</dd>
     </dl>
-    {% if vendor == 'oracle' %}
+    {% if result_error %}
+      <dl>
+        <dt>{% translate "Error" %}</dt>
+        <dd>{{ result_error }}</dd>
+      </dl>
+    {% elif vendor == 'oracle' %}
       <dt>ORACLE {% for h in headers %}{{ h|upper }}{% endfor %}:</dt>
       <dd>
       <pre class="djdt-oracle-preds-content">{% for row in result %}{{ row.0|escape }}
 {% endfor %}</pre>
       </dd>
     {% else %}
-    <table>
-      <thead>
-        <tr>
-          {% for h in headers %}
-            <th>{{ h|upper }}</th>
-          {% endfor %}
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in result %}
+      <table>
+        <thead>
           <tr>
-            {% for column in row %}
-              <td>{% if forloop.last %}<code>{% endif %}{{ column|escape }}{% if forloop.last %}</code>{% endif %}</td>
+            {% for h in headers %}
+              <th>{{ h|upper }}</th>
             {% endfor %}
           </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {% for row in result %}
+            <tr>
+              {% for column in row %}
+                <td>{% if forloop.last %}<code>{% endif %}{{ column|escape }}{% if forloop.last %}</code>{% endif %}</td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     {% endif %}
     <div class="djdt-scroll-spacer"></div>
   </div>
