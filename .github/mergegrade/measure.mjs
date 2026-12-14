@@ -20,7 +20,7 @@ const TYPECHECK_TIMEOUT_MS = 5 * 60 * 1000;
 const SKIPPED_DIR = /(^|\/)(node_modules|dist|build|out|coverage|vendor|venv|site-packages)(\/|$)|(^|\/)\.[^/]+(\/|$)/;
 
 /**
- * @typedef {{ status: number | null, stdout: string, error?: Error }} CommandResult
+ * @typedef {{ status: number | null, stdout: string, stderr?: string, error?: Error }} CommandResult
  * @typedef {object} System
  * @property {(file: string) => unknown} readJson parsed JSON, or null when missing or invalid
  * @property {(file: string) => string | null} readText
@@ -265,19 +265,33 @@ export function djangoTestSettings(sys) {
   return found ? found[1] : null;
 }
 
-/** pytest (or Django's runner, above) under coverage.py with branch coverage. Unittest-style tests run under pytest too.
+/** Whether Django's runner got as far as running tests: it ends with "Ran N tests" on stderr.
+ *  A setup error (a missing app, bad settings) exits 1 like failing tests do, with imports
+ *  alone counted as covered. @param {CommandResult} result */
+export const ranDjangoTests = (result) => /\bRan [1-9]\d* tests?\b/.test(result.stdout + "\n" + (result.stderr || ""));
+
+/** How the project's Python tests run: Django's runner with its settings module, else pytest.
+ *  `ran` tells a run that reached the tests from one that stopped while starting up.
+ *  @param {System} sys */
+function pythonRunner(sys) {
+  const settings = djangoTestSettings(sys);
+  if (!settings) return { name: "pytest", needs: "pytest", args: ["-m", "pytest"], env: undefined, ran: () => true };
+  return { name: "django", needs: null, args: ["-m", "django", "test"], env: { DJANGO_SETTINGS_MODULE: settings }, ran: ranDjangoTests };
+}
+
+/** The project's Python tests under coverage.py with branch coverage. Unittest-style tests run under pytest too.
  * @param {System} sys @param {number} tests @returns {Coverage} */
 export function pythonCoverage(sys, tests) {
   if (tests === 0) return { status: "no_tests" };
   const py = pythonOf(sys);
-  if (!djangoTestSettings(sys)) ensurePythonModule(sys, py, "pytest");
+  const runner = pythonRunner(sys);
+  if (runner.needs) ensurePythonModule(sys, py, runner.needs);
   ensurePythonModule(sys, py, "coverage");
   const scope = hasCoverageConfig(sys) ? [] : ["--source=.", "--omit=" + PY_OMIT];
-  const django = djangoTestSettings(sys);
-  const runner = django ? ["-m", "django", "test"] : ["-m", "pytest"];
-  const result = sys.run(py, ["-m", "coverage", "run", "--branch", ...scope, ...runner], COVERAGE_TIMEOUT_MS, django ? { DJANGO_SETTINGS_MODULE: django } : undefined);
+  const result = sys.run(py, ["-m", "coverage", "run", "--branch", ...scope, ...runner.args], COVERAGE_TIMEOUT_MS, runner.env);
   sys.run(py, ["-m", "coverage", "json", "-o", PY_COVERAGE], COVERAGE_TIMEOUT_MS);
-  return { ...coverageFromPython(jsonObject(sys, PY_COVERAGE), result), passed: result.status === 0 };
+  const coverage = runner.ran(result) ? coverageFromPython(jsonObject(sys, PY_COVERAGE), result) : { status: "failed" };
+  return { ...coverage, passed: result.status === 0 };
 }
 
 /** pyright --outputjson: exit 0 clean, 1 with errors, anything else did not run. @param {CommandResult} result @returns {Typecheck} */
@@ -345,7 +359,7 @@ function languageParts(sys, facts, measureJava) {
     const runner = detectRunner(jsonObject(sys, "package.json") || {});
     parts.push({ runner, testFiles: facts && facts.jsTests, coverage: jsCoverage(sys, runner, facts ? facts.jsTests : 1), typecheck: typecheck(sys) });
   }
-  if (isPython(sys, facts)) parts.push({ runner: djangoTestSettings(sys) ? "django" : "pytest", testFiles: facts && facts.pyTests, coverage: pythonCoverage(sys, facts ? facts.pyTests : 1), typecheck: pyright(sys) });
+  if (isPython(sys, facts)) parts.push({ runner: pythonRunner(sys).name, testFiles: facts && facts.pyTests, coverage: pythonCoverage(sys, facts ? facts.pyTests : 1), typecheck: pyright(sys) });
   const java = measureJava ? measureJava(sys) : null;
   return java ? [...parts, java] : parts;
 }
@@ -394,7 +408,7 @@ const realSystem = {
     const result = spawnSync(command, args, { encoding: "utf8", timeout, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], env: environment });
     process.stdout.write(result.stdout || "");
     process.stderr.write(result.stderr || "");
-    return { status: result.status, stdout: result.stdout || "", error: result.error };
+    return { status: result.status, stdout: result.stdout || "", stderr: result.stderr || "", error: result.error };
   },
   trackedFiles() {
     const result = spawnSync("git", ["ls-files"], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });

@@ -77,6 +77,11 @@ jobs:
             if [ -f pyproject.toml ] || [ -f setup.py ]; then
               pip install -e ".[dev,test]" || pip install -e . || echo "::notice::The project is not installable as a package; measuring it as it is."
             fi
+            # PEP 735 dependency groups (tox's dependency_groups, uv's dev group): pip 25.1+ installs them.
+            if grep -q '^\[dependency-groups\]' pyproject.toml 2>/dev/null; then
+              pip install --quiet --upgrade "pip>=25.1"
+              for g in dev test tests; do pip install --group "$g" 2>/dev/null || true; done
+            fi
           fi
 
       - name: Measure coverage and type checks
