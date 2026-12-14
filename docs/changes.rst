@@ -3,6 +3,9 @@ Change log
 
 Pending
 
+9.0.0 (2026-11-23)
+------------------
+
 * Added bottom padding to main panel so the last items on the page (usually
   table rows) are not stuck to the bottom of the screen while scrolling.
 * Clarified in the contributing documentation that developer tooling may
@@ -55,6 +58,13 @@ Pending
   now read when the panel runs, so changing them after startup takes effect.
 * Replaced the deprecated ``django.utils.functional.cached_property`` with
   ``functools.cached_property`` in the SQL panel.
+* Fixed the dead link to ``flamegraph.pl`` in the Flame Graph panel
+  documentation.
+* Stopped the ``BEGIN`` and ``COMMIT`` of the toolbar's own transactions
+  from showing up in the SQL panel when using ``DatabaseStore`` or a
+  ``CacheStore`` with a database cache backend. The toolbar no longer
+  detects its queries by table name, so queries a project makes on the
+  toolbar's models are shown in the SQL panel.
 
 8.0.0 (2026-09-02)
 ------------------
