@@ -1,8 +1,8 @@
-# MergeGrade measurement workflow, version 2. Added by MergeGrade's setup pull request.
+# MergeGrade measurement workflow, version 3. Added by MergeGrade's setup pull request.
 #
 # On pull requests and on pushes to the default branch, .github/mergegrade/measure.mjs
-# measures test coverage (vitest, jest or node:test; pytest with coverage.py) and runs the type checker
-# (`tsc --noEmit`; pyright). The upload step sends
+# measures test coverage (vitest, jest or node:test; pytest with coverage.py; JUnit with JaCoCo)
+# and runs the type checker (`tsc --noEmit`; pyright; javac through Maven or Gradle). The upload step sends
 # those numbers, never your code, to MergeGrade, signed with this run's GitHub OIDC token,
 # so there is no secret to set up. Every step tolerates failure: this job never fails
 # your CI. Pull requests from forks get no OIDC token and upload nothing.
@@ -11,7 +11,7 @@ name: MergeGrade
 on:
   pull_request:
   push:
-    branches: ["main"]
+    branches: [__DEFAULT_BRANCH__]
 
 permissions:
   contents: read
@@ -40,6 +40,16 @@ jobs:
           python-version: ${{ hashFiles('.python-version', 'pyproject.toml') == '' && '3.12' || '' }}
           python-version-file: ${{ hashFiles('.python-version') != '' && '.python-version' || (hashFiles('pyproject.toml') != '' && 'pyproject.toml' || '') }}
 
+      # Java 21 unless .java-version names another; Maven's or Gradle's downloads are cached.
+      - uses: actions/setup-java@v5
+        continue-on-error: true
+        if: hashFiles('pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts') != ''
+        with:
+          distribution: temurin
+          java-version: ${{ hashFiles('.java-version') == '' && '21' || '' }}
+          java-version-file: ${{ hashFiles('.java-version') != '' && '.java-version' || '' }}
+          cache: ${{ hashFiles('pom.xml') != '' && 'maven' || 'gradle' }}
+
       - name: Install dependencies
         id: install
         if: hashFiles('package.json') != ''
@@ -61,7 +71,7 @@ jobs:
           elif [ -f poetry.lock ]; then pipx install poetry && poetry config virtualenvs.in-project true && poetry install --all-extras
           elif [ -f Pipfile ]; then pip install pipenv && PIPENV_VENV_IN_PROJECT=1 pipenv install --dev
           else
-            for f in requirements.txt requirements-dev.txt dev-requirements.txt requirements-test.txt; do
+            for f in requirements.txt requirements-dev.txt requirements_dev.txt dev-requirements.txt requirements-test.txt requirements_test.txt; do
               if [ -f "$f" ]; then pip install -r "$f"; fi
             done
             if [ -f pyproject.toml ] || [ -f setup.py ]; then
@@ -87,7 +97,7 @@ jobs:
             exit 0
           fi
           TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://app.mergegrade.dev" | node -pe 'JSON.parse(require("fs").readFileSync(0, "utf8")).value')
-          curl -sS --max-time 30 -X POST "https://app.mergegrade.dev/api/measurements" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=__AUDIENCE__" | node -pe 'JSON.parse(require("fs").readFileSync(0, "utf8")).value')
+          curl -sS --max-time 30 -X POST "__AUDIENCE__/api/measurements" \
             -H "Authorization: Bearer $TOKEN" -H "content-type: application/json" \
             --data-binary @.mergegrade-result.json || echo "::warning::MergeGrade upload failed."
