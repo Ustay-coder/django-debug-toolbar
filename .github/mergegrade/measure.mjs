@@ -187,6 +187,18 @@ function nodeTestCoverage(sys) {
   return { ...coverageFromLcov(sys.readText(NODE_COVERAGE), result, sys.root), passed: result.status === 0 };
 }
 
+/** vitest's browser mode runs tests in a Playwright browser, which a fresh runner does not
+ *  have; install it first, as the project's own CI would. @param {System} sys */
+function ensureVitestBrowser(sys) {
+  const browser = ["@vitest/browser-playwright", "@vitest/browser"].some((p) => sys.exists("node_modules/" + p));
+  if (browser && sys.exists("node_modules/playwright")) sys.run("npx", ["--no-install", "playwright", "install", "--with-deps", "chromium"], COVERAGE_TIMEOUT_MS);
+}
+
+/** Whether vitest or jest ran at least one test, from its summary line ("Tests  3 passed",
+ *  "Tests:       1 failed, 2 passed"). A runner that never started (missing browser, config
+ *  error) says nothing about the project's tests. @param {CommandResult} result */
+export const ranJsTests = (result) => /^\s*Tests:?\s+.*\b\d+ (passed|failed)\b/m.test(result.stdout + "\n" + (result.stderr || ""));
+
 /** @param {System} sys @param {string | null} runner @param {number} tests @returns {Coverage} */
 export function jsCoverage(sys, runner, tests) {
   if (tests === 0) return { status: "no_tests" };
@@ -194,8 +206,11 @@ export function jsCoverage(sys, runner, tests) {
   if (runner === "node:test") return nodeTestCoverage(sys);
   if (runner !== "vitest" && runner !== "jest") return { status: "unsupported_runner" };
   sys.removeDir(COVERAGE_DIR);
+  if (runner === "vitest") ensureVitestBrowser(sys);
   const result = sys.run("npx", coverageCommand(sys, runner), COVERAGE_TIMEOUT_MS);
-  return { ...coverageFromSummary(jsonObject(sys, COVERAGE_DIR + "/coverage-summary.json"), result), passed: result.status === 0 };
+  const coverage = coverageFromSummary(jsonObject(sys, COVERAGE_DIR + "/coverage-summary.json"), result);
+  if (result.status === 0) return { ...coverage, passed: true };
+  return ranJsTests(result) ? { ...coverage, passed: false } : { status: "failed", passed: null };
 }
 
 /** The tsc result: TS error codes counted from its output. @param {CommandResult} result @returns {Typecheck} */
