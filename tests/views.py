@@ -1,19 +1,25 @@
 import asyncio
+import time
 
 from asgiref.sync import sync_to_async
 from django.contrib.auth.models import User
 from django.core.cache import cache
-from django.http import HttpResponseRedirect, JsonResponse
+from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import render
 from django.template.response import TemplateResponse
 from django.views.decorators.cache import cache_page
 
 from debug_toolbar.utils import get_csp_nonce
-from tests.models import PostgresJSON
+from tests.models import Binary, PostgresJSON
 
 
 def execute_sql(request):
     list(User.objects.all())
+    return render(request, "base.html")
+
+
+def execute_binary_sql(request):
+    list(Binary.objects.filter(field=b"\x01\x02\x03"))
     return render(request, "base.html")
 
 
@@ -106,6 +112,11 @@ def cached_low_level_view(request):
     return render(request, "base.html")
 
 
+def cache_with_non_json_key_view(request):
+    cache.set_many({str: "this-is-a-string", "foo": "bar"})
+    return render(request, "base.html")
+
+
 def json_view(request):
     return JsonResponse({"foo": "bar"})
 
@@ -125,3 +136,20 @@ def redirect_view(request):
 
 def ajax_view(request):
     return render(request, "ajax/ajax.html")
+
+
+def flash_of_unstyled_content_view(request):
+    return render(request, "flash_of_unstyled_content.html")
+
+
+def delayed_stylesheet_view(request):
+    # Holds the sheet pending long enough for the toolbar's async script to run first.
+    time.sleep(0.1)
+    css = "html { --delayed-stylesheet: applied; }"
+    return HttpResponse(css, content_type="text/css")
+
+
+def server_timing(request):
+    response = execute_sql(request)
+    response.headers["Server-Timing"] = 'existing_key;dur=100;desc="Details"'
+    return response

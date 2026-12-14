@@ -53,6 +53,43 @@ toolbar itself, others are specific to some panels.
 Toolbar options
 ~~~~~~~~~~~~~~~
 
+* ``CACHE_BACKEND``
+
+  Default: ``"default"``
+
+  The alias of the Django cache backend to use when
+  :ref:`TOOLBAR_STORE_CLASS <TOOLBAR_STORE_CLASS>` is set to
+  ``debug_toolbar.store.CacheStore``. This should match one of the keys in
+  your :setting:`CACHES` setting.
+
+  Using a dedicated cache backend for the toolbar is recommended in
+  production-like environments to avoid evicting application cache entries:
+
+  .. code-block:: python
+
+      CACHES = {
+          "default": {
+              "BACKEND": "django.core.cache.backends.redis.RedisCache",
+              "LOCATION": "redis://127.0.0.1:6379",
+          },
+          "debug-toolbar": {
+              "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+          },
+      }
+
+      DEBUG_TOOLBAR_CONFIG = {
+          "TOOLBAR_STORE_CLASS": "debug_toolbar.store.CacheStore",
+          "CACHE_BACKEND": "debug-toolbar",
+      }
+
+* ``CACHE_KEY_PREFIX``
+
+  Default: ``"djdt:"``
+
+  A prefix applied to all cache keys used by the ``CacheStore``. This
+  prevents collisions with other cache entries when sharing a cache
+  backend with the rest of your application.
+
 * ``DISABLE_PANELS``
 
   Default:
@@ -66,6 +103,32 @@ Toolbar options
 
   This setting is a set of the full Python paths to each panel that you
   want disabled (but still displayed) by default.
+
+* ``EDITOR``
+
+  Default: ``''``
+
+  The editor to use to open file paths from the toolbar. File paths are not
+  linked if this setting is empty.
+
+  Available editors:
+
+    * ``'cursor'``
+    * ``'emacs'``
+    * ``'espresso'``
+    * ``'idea'``
+    * ``'idea-remote'``
+    * ``'macvim'``
+    * ``'nova'``
+    * ``'pycharm'``
+    * ``'pycharm-remote'``
+    * ``'sublime'``
+    * ``'vscode'``
+    * ``'vscode-insiders'``
+    * ``'vscode-remote'``
+    * ``'vscode-insiders-remote'``
+    * ``'vscodium'``
+    * ``'windsurf'``
 
 * ``INSERT_BEFORE``
 
@@ -142,6 +205,11 @@ Toolbar options
   provide your own function ``callback(request)`` which returns ``True`` or
   ``False``.
 
+  If implementing a custom function and using the
+  ``debug_toolbar.toolbar.debug_toolbar_urls`` to inject the toolbar's paths,
+  this callback must return ``False`` when ``django.conf.settings.DEBUG`` is
+  ``False``.
+
   For versions < 1.8, the callback should also return ``False`` for AJAX
   requests. Since version 1.8, AJAX requests are checked in the middleware, not
   the callback. This allows reusing the callback to verify access to panel
@@ -190,22 +258,30 @@ Toolbar options
 
   Available store classes:
 
-  * ``debug_toolbar.store.MemoryStore`` - Stores data in memory
-  * ``debug_toolbar.store.DatabaseStore`` - Stores data in the database
+  * ``debug_toolbar.store.MemoryStore`` - Stores data in memory. This is the
+    default and requires no additional configuration. Data is lost when the
+    server restarts.
+  * ``debug_toolbar.store.DatabaseStore`` - Stores data in the database.
+    Requires running migrations (see below).
+  * ``debug_toolbar.store.CacheStore`` - Stores data using Django's cache
+    framework. Works with any cache backend (Memcached, Redis, database,
+    file-based, etc.). See ``CACHE_BACKEND`` and ``CACHE_KEY_PREFIX`` below
+    for configuration options.
 
-  The DatabaseStore provides persistence and automatically cleans up old
-  entries based on the ``RESULTS_CACHE_SIZE`` setting.
+  The ``DatabaseStore`` and ``CacheStore`` both provide persistence across
+  server restarts and automatically clean up old entries based on the
+  ``RESULTS_CACHE_SIZE`` setting.
 
-  Note: When using ``DatabaseStore`` migrations are required for
+  Note: When using ``DatabaseStore``, migrations are required for
   the ``debug_toolbar`` app:
 
   .. code-block:: bash
 
       python manage.py migrate debug_toolbar
 
-  For the ``DatabaseStore`` to work properly, you need to run migrations for the
-  ``debug_toolbar`` app. The migrations create the necessary database table to store
-  toolbar data.
+  The toolbar's own cache and SQL operations are automatically hidden from
+  the cache and SQL panels when using ``CacheStore``, so you won't see the
+  toolbar's internal bookkeeping in the collected metrics.
 
 .. _TOOLBAR_LANGUAGE:
 
@@ -229,6 +305,21 @@ Toolbar options
   This controls whether the toolbar should update to the latest AJAX
   request when it occurs. This is especially useful when using htmx
   boosting or similar JavaScript techniques.
+
+.. _USE_SHADOW_DOM:
+
+* ``USE_SHADOW_DOM``
+
+  Default: ``True``
+
+  The toolbar renders inside a shadow DOM for better isolation from the rest
+  of the page.
+
+  Set this to ``False`` to render the toolbar directly in the page instead.
+  Custom panels that rely on styles defined outside the toolbar, or on DOM
+  lookups that reach into the toolbar, do not work across a shadow root and
+  may need this. See the note under `Theming support`_ for the related change
+  to CSS variable overrides.
 
 
 Panel options
@@ -330,6 +421,26 @@ Panel options
     WHERE "auth_user"."username" = '''test_username'''
     LIMIT 21
 
+* ``PROFILER_CAPTURE_THRESHOLD``
+
+  Default: ``0.0001``
+
+  Panel: profiling
+
+  This setting affects the which calls are included in the profile. A lower
+  value will include more function calls. A higher value will result in a
+  faster render of the profiling panel, but will exclude data.
+
+  This value is the cumulative time threshold to include a function call in the
+  profiling stats results. It's possible to do more complex comparisons by
+  subclassing ``ProfilingPanel`` and overriding
+  ``ProfilingPanel.include_in_func_list()``.
+
+  When ``PROFILER_CAPTURE_PROJECT_CODE`` is enabled,
+  project code is always included, so this threshold effectively only applies
+  to code outside your project, such as Django, Python or third-party
+  libraries.
+
 * ``PROFILER_CAPTURE_PROJECT_CODE``
 
   Default: ``True``
@@ -342,6 +453,9 @@ Panel options
   ``settings.BASE_DIR`` in a directory other than ``sites-packages`` or
   ``dist-packages`` you may need to disable this setting.
 
+  It's possible to do more complex comparisons by subclassing
+  ``ProfilingPanel`` and overriding ``ProfilingPanel.include_in_func_list()``.
+
 * ``PROFILER_MAX_DEPTH``
 
   Default: ``10``
@@ -351,19 +465,8 @@ Panel options
   This setting affects the depth of function calls in the profiler's
   analysis.
 
-* ``PROFILER_THRESHOLD_RATIO``
-
-  Default: ``8``
-
-  Panel: profiling
-
-  This setting affects the which calls are included in the profile. A higher
-  value will include more function calls. A lower value will result in a faster
-  render of the profiling panel, but will exclude data.
-
-  This value is used to determine the threshold of cumulative time to include
-  the nested functions. The threshold is calculated by the root calls'
-  cumulative time divided by this ratio.
+  It's possible to do more complex depth checks by subclassing
+  ``ProfilingPanel`` and overriding ``ProfilingPanel.include_in_func_list()``.
 
 * ``SHOW_TEMPLATE_CONTEXT``
 
@@ -394,9 +497,10 @@ Panel options
   Panel: SQL
 
   The debug toolbar can generate queries if ``TOOLBAR_STORE_CLASS`` is set to
-  use ``DatabaseStore``. This setting controls whether those queries are
-  tracked in the ``SQLPanel``. Set this to ``False`` to see the debug
-  toolbar's queries.
+  use ``DatabaseStore``, or ``CacheStore`` with a database cache backend.
+  This setting controls whether those queries, including the ``BEGIN`` and
+  ``COMMIT`` of their transactions, are tracked in the ``SQLPanel``. Set this
+  to ``False`` to see the debug toolbar's queries.
 
 * ``SQL_WARNING_THRESHOLD``
 
@@ -418,12 +522,20 @@ Here's what a slightly customized toolbar configuration might look like::
         'SQL_WARNING_THRESHOLD': 100,   # milliseconds
     }
 
-Here's an example of using a persistent store to keep debug data between server
+Here's an example of using the database store to keep debug data between server
 restarts::
 
     DEBUG_TOOLBAR_CONFIG = {
-        'TOOLBAR_STORE_CLASS': 'debug_toolbar.store.DatabaseStore',
-        'RESULTS_CACHE_SIZE': 100,  # Store up to 100 requests
+        "TOOLBAR_STORE_CLASS": "debug_toolbar.store.DatabaseStore",
+        "RESULTS_CACHE_SIZE": 100,  # Store up to 100 requests
+    }
+
+Here's an example of using the cache store, which provides persistence without
+requiring migrations::
+
+    DEBUG_TOOLBAR_CONFIG = {
+        "TOOLBAR_STORE_CLASS": "debug_toolbar.store.CacheStore",
+        "CACHE_BACKEND": "default",  # Or a dedicated cache alias
     }
 
 Theming support
@@ -439,7 +551,7 @@ could add a **debug_toolbar/base.html** template override to your project:
 
     {% block css %}{{ block.super }}
     <style>
-        :root {
+        #djDebug {
             --djdt-font-family-primary: 'Roboto', sans-serif;
         }
     </style>
@@ -448,3 +560,10 @@ could add a **debug_toolbar/base.html** template override to your project:
 The list of CSS variables are defined at
 `debug_toolbar/static/debug_toolbar/css/toolbar.css
 <https://github.com/django-commons/django-debug-toolbar/blob/main/debug_toolbar/static/debug_toolbar/css/toolbar.css>`_
+
+.. note::
+
+    The selector used to declare the toolbar's CSS variables changed from
+    ``:root`` to ``#djDebug`` when the toolbar moved to rendering inside a
+    shadow DOM. If you were previously overriding these variables on
+    ``:root``, update your styles to target ``#djDebug`` instead.

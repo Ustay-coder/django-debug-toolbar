@@ -101,12 +101,29 @@ Cache
 
 Cache queries. Is incompatible with Django's per-site caching.
 
+Cache hit/miss statistics for ``cache.get()`` calls may not always be
+accurate. See the `discussion`_ for details and to share feedback about
+improving cache hit/miss tracking.
+
+.. _discussion: https://github.com/django-commons/django-debug-toolbar/discussions/2441
+
 Signals
 ~~~~~~~
 
 .. class:: debug_toolbar.panels.signals.SignalsPanel
 
 List of signals and receivers.
+
+Tasks
+~~~~~
+
+.. class:: debug_toolbar.panels.tasks.TasksPanel
+
+Shows the tasks queued during the request using Django's built-in tasks
+framework (``django.tasks``).
+
+.. note::
+   Requires Django 6.0+.
 
 Community
 ~~~~~~~~~
@@ -163,6 +180,10 @@ If a function is in a file within that directory and does not include
 ``"/site-packages/"`` or ``"/dist-packages/"`` in the path, it will be
 included.
 
+If you'd like more control over which function calls are included in the
+profiling stats results, you can subclass ``ProfilingPanel`` and override
+``ProfilingPanel.include_in_func_list()``.
+
 Third-party panels
 ------------------
 
@@ -174,6 +195,16 @@ Third-party panels
 
 If you'd like to add a panel to this list, please submit a pull request!
 
+Datastar Signals
+~~~~~~~~~~~~~~~~
+
+URL: https://github.com/MarcusL11/django-debug-toolbar-datastar
+
+Path: ``django_datastar_toolbar.panels.DatastarStorePanel``
+
+Shows the current page's Datastar signals as JSON. Search highlights
+matching names and paths. The page must load the full Datastar bundle.
+
 Flame Graphs
 ~~~~~~~~~~~~
 
@@ -183,7 +214,7 @@ Path: ``pyflame.djdt.panel.FlamegraphPanel``
 
 Displays a flame graph for visualizing the performance profile of the request,
 using Brendan Gregg's `flamegraph.pl script
-<https://github.com/brendangregg/FlameGraph/flamegraph.pl>`_ to perform the
+<https://github.com/brendangregg/FlameGraph/blob/master/flamegraph.pl>`_ to perform the
 heavy lifting.
 
 LDAP Tracing
@@ -388,6 +419,21 @@ There is no public CSS API at this time.
 
 .. autoclass:: debug_toolbar._stubs.GetResponse
 
+.. class:: debug_toolbar.panels.PanelHeaders
+
+    Allow panels to update headers or append to existing values.
+
+    .. attribute:: append
+       :type: dict[str, str]
+
+       Header values to append to any existing value for the same header,
+       separated by a comma.
+
+    .. attribute:: update
+       :type: dict[str, str]
+
+       Header values that replace any existing value for the same header.
+
 .. _javascript-api:
 
 JavaScript API
@@ -444,14 +490,14 @@ Events
 
 .. code-block:: javascript
 
-    import { $$ } from "./utils.js";
+    import { $$, getDebugElement } from "./utils.js";
     function addCustomMetrics() {
         // Logic to process/add custom metrics here.
 
         // Be sure to cover the case of this function being called twice
         // due to file being loaded asynchronously.
     }
-    const djDebug = document.getElementById("djDebug");
+    const djDebug = getDebugElement();
     $$.onPanelRender(djDebug, "CustomPanel", addCustomMetrics);
     // Since a panel's scripts are loaded asynchronously, it's possible that
     // the above statement would occur after the djdt.panel.render event has

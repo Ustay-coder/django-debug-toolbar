@@ -1,6 +1,6 @@
-import { $$, ajaxForm, replaceToolbarState } from "./utils.js";
+import { $$, ajaxForm, getDebugElement, replaceToolbarState } from "./utils.js";
 
-const djDebug = document.getElementById("djDebug");
+const djDebug = getDebugElement();
 
 function difference(setA, setB) {
     const _difference = new Set(setA);
@@ -19,7 +19,7 @@ function pluckData(nodes, key) {
 
 function refreshHistory() {
     const formTarget = djDebug.querySelector(".refreshHistory");
-    const container = document.getElementById("djdtHistoryRequests");
+    const container = djDebug.querySelector("#djdtHistoryRequests");
     const oldIds = new Set(
         pluckData(
             container.querySelectorAll("tr[data-request-id]"),
@@ -38,6 +38,16 @@ function refreshHistory() {
             for (const request of data.requests) {
                 container.innerHTML = request.content + container.innerHTML;
             }
+
+            const selectedRow = container.querySelector(
+                `tr[data-request-id="${djDebug.dataset.requestId}"]`
+            );
+            // Make sure the request has not been dropped from the
+            // store due to RESULTS_CACHE_SIZE.
+            if (selectedRow) {
+                // Re-highlight the row with the currently selected requestId.
+                selectedRow.classList.add("djdt-highlighted");
+            }
         })
         .then(() => {
             const allIds = new Set(
@@ -55,6 +65,15 @@ function refreshHistory() {
             };
         })
         .then((refreshInfo) => {
+            const newCount = refreshInfo.newIds.size;
+            const status = djDebug.querySelector("#djdtStatus");
+            if (status) {
+                status.textContent = newCount
+                    ? `${newCount} new request${
+                          newCount === 1 ? "" : "s"
+                      } added to history`
+                    : "History up to date";
+            }
             for (const newId of refreshInfo.newIds) {
                 const row = container.querySelector(
                     `tr[data-request-id="${newId}"]`
@@ -85,7 +104,7 @@ function switchHistory(newRequestId) {
 
     ajaxForm(formTarget).then((data) => {
         if (Object.keys(data).length === 0) {
-            const container = document.getElementById("djdtHistoryRequests");
+            const container = djDebug.querySelector("#djdtHistoryRequests");
             container.querySelector(
                 `button[data-request-id="${newRequestId}"]`
             ).innerHTML = "Switch [EXPIRED]";
