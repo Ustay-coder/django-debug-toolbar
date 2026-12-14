@@ -104,6 +104,32 @@ Toolbar options
   This setting is a set of the full Python paths to each panel that you
   want disabled (but still displayed) by default.
 
+* ``EDITOR``
+
+  Default: ``''``
+
+  The editor to use to open file paths from the toolbar. File paths are not
+  linked if this setting is empty.
+
+  Available editors:
+
+    * ``'cursor'``
+    * ``'emacs'``
+    * ``'espresso'``
+    * ``'idea'``
+    * ``'idea-remote'``
+    * ``'macvim'``
+    * ``'nova'``
+    * ``'pycharm'``
+    * ``'pycharm-remote'``
+    * ``'sublime'``
+    * ``'vscode'``
+    * ``'vscode-insiders'``
+    * ``'vscode-remote'``
+    * ``'vscode-insiders-remote'``
+    * ``'vscodium'``
+    * ``'windsurf'``
+
 * ``INSERT_BEFORE``
 
   Default: ``'</body>'``
@@ -395,6 +421,26 @@ Panel options
     WHERE "auth_user"."username" = '''test_username'''
     LIMIT 21
 
+* ``PROFILER_CAPTURE_THRESHOLD``
+
+  Default: ``0.0001``
+
+  Panel: profiling
+
+  This setting affects the which calls are included in the profile. A lower
+  value will include more function calls. A higher value will result in a
+  faster render of the profiling panel, but will exclude data.
+
+  This value is the cumulative time threshold to include a function call in the
+  profiling stats results. It's possible to do more complex comparisons by
+  subclassing ``ProfilingPanel`` and overriding
+  ``ProfilingPanel.include_in_func_list()``.
+
+  When ``PROFILER_CAPTURE_PROJECT_CODE`` is enabled,
+  project code is always included, so this threshold effectively only applies
+  to code outside your project, such as Django, Python or third-party
+  libraries.
+
 * ``PROFILER_CAPTURE_PROJECT_CODE``
 
   Default: ``True``
@@ -407,6 +453,9 @@ Panel options
   ``settings.BASE_DIR`` in a directory other than ``sites-packages`` or
   ``dist-packages`` you may need to disable this setting.
 
+  It's possible to do more complex comparisons by subclassing
+  ``ProfilingPanel`` and overriding ``ProfilingPanel.include_in_func_list()``.
+
 * ``PROFILER_MAX_DEPTH``
 
   Default: ``10``
@@ -416,19 +465,8 @@ Panel options
   This setting affects the depth of function calls in the profiler's
   analysis.
 
-* ``PROFILER_THRESHOLD_RATIO``
-
-  Default: ``8``
-
-  Panel: profiling
-
-  This setting affects the which calls are included in the profile. A higher
-  value will include more function calls. A lower value will result in a faster
-  render of the profiling panel, but will exclude data.
-
-  This value is used to determine the threshold of cumulative time to include
-  the nested functions. The threshold is calculated by the root calls'
-  cumulative time divided by this ratio.
+  It's possible to do more complex depth checks by subclassing
+  ``ProfilingPanel`` and overriding ``ProfilingPanel.include_in_func_list()``.
 
 * ``SHOW_TEMPLATE_CONTEXT``
 
@@ -459,9 +497,10 @@ Panel options
   Panel: SQL
 
   The debug toolbar can generate queries if ``TOOLBAR_STORE_CLASS`` is set to
-  use ``DatabaseStore``. This setting controls whether those queries are
-  tracked in the ``SQLPanel``. Set this to ``False`` to see the debug
-  toolbar's queries.
+  use ``DatabaseStore``, or ``CacheStore`` with a database cache backend.
+  This setting controls whether those queries, including the ``BEGIN`` and
+  ``COMMIT`` of their transactions, are tracked in the ``SQLPanel``. Set this
+  to ``False`` to see the debug toolbar's queries.
 
 * ``SQL_WARNING_THRESHOLD``
 
