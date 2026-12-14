@@ -3,6 +3,11 @@ Change log
 
 Pending
 
+* Fixed the SQL panel losing grouping-based formatting for all later queries
+  after a query that exceeds sqlparse's limits. The fallback now retries on
+  a fresh filter stack instead of mutating the shared cached one, and shows
+  the raw SQL when formatting still fails, instead of crashing the panel.
+
 9.0.0 (2026-11-23)
 ------------------
 
