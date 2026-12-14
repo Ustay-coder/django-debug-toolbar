@@ -3,6 +3,69 @@ Change log
 
 Pending
 
+9.0.0 (2026-11-23)
+------------------
+
+* Added bottom padding to main panel so the last items on the page (usually
+  table rows) are not stuck to the bottom of the screen while scrolling.
+* Clarified in the contributing documentation that developer tooling may
+  require a newer supported Python.
+* Added Datastar Signals to the third-party panel list.
+* Added a ``test_release`` workflow to build and publish development
+  versions to TestPyPI.
+* Added support for Python 3.15.
+* Fixed the Profiling panel on Python 3.15.
+* Fixed Geist and Alef not loading in Chrome by moving ``@font-face`` out
+  the toolbar's shadow DOM.
+* Fixed the toolbar briefly appearing without its styles in Firefox while
+  ``toolbar.css`` loads inside the shadow DOM.
+* Fixed page layouts inheriting padding on ``#djDebugRoot`` by resetting its
+  padding to zero.
+* Deferred the toolbar handle's position calculation to an animation frame,
+  so it no longer forces a synchronous layout during initialization. On
+  pages with a large amount of CSS this could briefly show the page before
+  its styles were applied.
+* Updated documentation for use with hypermedia libraries: htmx v2, v4 and
+  Turbo.
+* Fixed ``cursor.executemany()`` raising from the SQL panel instead of being
+  recorded. The panel shows the SQL for each execution.
+* Raised ``ImproperlyConfigured`` naming ``INSTALLED_APPS`` when the toolbar
+  is imported without ``debug_toolbar`` installed, instead of a
+  ``RuntimeError`` about the ``HistoryEntry`` model's ``app_label``.
+* Fixed the History panel crashing when captured request data includes a
+  key named ``items``. Django templates resolve dictionary keys before
+  methods, so ``data.items`` was that field's value rather than
+  ``dict.items()``.
+* Fixed the toolbar overwriting a ``Server-Timing`` header set by the view.
+  The toolbar's timings are now appended to the existing value.
+* ``Panel.get_headers()`` now returns a ``PanelHeaders`` instance with
+  separate ``append`` and ``update`` dictionaries instead of a ``dict``.
+  Third-party panels overriding it need to be updated.
+* Fixed the SQL panel's Explain action returning a 500 on databases that
+  don't support ``EXPLAIN``. It now shows an error instead.
+* Added open in editor functionality to templates panel using ``EDITOR``
+  setting.
+* Improved the Alerts panel's warning for forms missing
+  ``enctype="multipart/form-data"`` to identify forms without an ``id``
+  by their ``class``, ``name`` and ``action`` attributes.
+* Replaced ``PROFILER_THRESHOLD_RATIO`` with
+  ``PROFILER_CAPTURE_THRESHOLD`` to allow more accurate profiling
+  results.
+* Adds a ``ProfilingPanel.include_in_func_list()`` to allow developers to
+  customize the logic on what functions are included in the stats results.
+* Replaced the deprecated ``django.utils.functional.cached_property`` with
+  ``functools.cached_property`` in the SQL panel.
+* Fixed the dead link to ``flamegraph.pl`` in the Flame Graph panel
+  documentation.
+* Stopped the ``BEGIN`` and ``COMMIT`` of the toolbar's own transactions
+  from showing up in the SQL panel when using ``DatabaseStore`` or a
+  ``CacheStore`` with a database cache backend. The toolbar no longer
+  detects its queries by table name, so queries a project makes on the
+  toolbar's models are shown in the SQL panel.
+
+8.0.0 (2026-09-02)
+------------------
+
 * Refreshed the toolbar's visual design with self-hosted Alef (panel titles)
   and Geist (body text) fonts, an updated color palette, and per-panel
   navigation icons.
@@ -22,6 +85,14 @@ Pending
 * Updated the example screenshot.
 * Updated the screenshot capture logic to find the toolbar elements in the
   shadow DOM.
+* Track and display processing time of application, including the toolbar's
+  time, in the timer panel.
+* Fixed the History panel rendering a duplicate Refresh button below the one
+  in its title bar.
+* Fixed the History panel's Refresh button submitting its form when clicked
+  before the panel's script had loaded.
+* Documented the ``USE_SHADOW_DOM`` setting, which was added in 7.0.0 but was
+  missing from the configuration documentation, and added test coverage for it.
 
 7.1.1 (2026-08-14)
 ------------------
@@ -48,6 +119,10 @@ Pending
 * Stopped the history panel buttons from submitting their form when clicked
   before the panel script has loaded, which navigated away from the page.
 * Added support for Django 6.1.
+* Improved cache hit/miss reporting in the Cache panel for ``cache.get()``
+  calls with a supplied default value, while documenting the remaining
+  ambiguity when a cached value equals the supplied default.
+
 
 7.0.0 (2026-06-17)
 ------------------
@@ -239,6 +314,7 @@ Pending
 * Fixed a crash which occurred when using non-``str`` static file values.
 * Documented experimental async support.
 * Improved troubleshooting doc for incorrect mime types for .js static files
+* Added toolbar time to the timer panel.
 
 Please see everything under 5.0.0-alpha as well.
 

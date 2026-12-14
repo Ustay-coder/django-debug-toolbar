@@ -101,6 +101,12 @@ Cache
 
 Cache queries. Is incompatible with Django's per-site caching.
 
+Cache hit/miss statistics for ``cache.get()`` calls may not always be
+accurate. See the `discussion`_ for details and to share feedback about
+improving cache hit/miss tracking.
+
+.. _discussion: https://github.com/django-commons/django-debug-toolbar/discussions/2441
+
 Signals
 ~~~~~~~
 
@@ -174,6 +180,10 @@ If a function is in a file within that directory and does not include
 ``"/site-packages/"`` or ``"/dist-packages/"`` in the path, it will be
 included.
 
+If you'd like more control over which function calls are included in the
+profiling stats results, you can subclass ``ProfilingPanel`` and override
+``ProfilingPanel.include_in_func_list()``.
+
 Third-party panels
 ------------------
 
@@ -185,6 +195,16 @@ Third-party panels
 
 If you'd like to add a panel to this list, please submit a pull request!
 
+Datastar Signals
+~~~~~~~~~~~~~~~~
+
+URL: https://github.com/MarcusL11/django-debug-toolbar-datastar
+
+Path: ``django_datastar_toolbar.panels.DatastarStorePanel``
+
+Shows the current page's Datastar signals as JSON. Search highlights
+matching names and paths. The page must load the full Datastar bundle.
+
 Flame Graphs
 ~~~~~~~~~~~~
 
@@ -194,7 +214,7 @@ Path: ``pyflame.djdt.panel.FlamegraphPanel``
 
 Displays a flame graph for visualizing the performance profile of the request,
 using Brendan Gregg's `flamegraph.pl script
-<https://github.com/brendangregg/FlameGraph/flamegraph.pl>`_ to perform the
+<https://github.com/brendangregg/FlameGraph/blob/master/flamegraph.pl>`_ to perform the
 heavy lifting.
 
 LDAP Tracing
@@ -398,6 +418,21 @@ There is no public CSS API at this time.
     .. automethod:: debug_toolbar.panels.Panel.run_checks
 
 .. autoclass:: debug_toolbar._stubs.GetResponse
+
+.. class:: debug_toolbar.panels.PanelHeaders
+
+    Allow panels to update headers or append to existing values.
+
+    .. attribute:: append
+       :type: dict[str, str]
+
+       Header values to append to any existing value for the same header,
+       separated by a comma.
+
+    .. attribute:: update
+       :type: dict[str, str]
+
+       Header values that replace any existing value for the same header.
 
 .. _javascript-api:
 
