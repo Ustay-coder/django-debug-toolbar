@@ -1,19 +1,19 @@
-// MergeGrade measurement script, version 3. Run by .github/workflows/mergegrade.yml.
+// MergeGrade measurement script, version 5. Run by .github/workflows/mergegrade.yml.
 //
 // Measures test coverage and runs the type checker for each language the repository has:
-// TypeScript and JavaScript (vitest, jest or node:test; `tsc --noEmit`) and Python (pytest under
-// coverage.py; pyright). It writes the numbers to .mergegrade-result.json for the workflow's
-// upload step. Only numbers and statuses go into that file: no code, no test names, no output.
-// It always exits 0, so MergeGrade never fails your CI.
+// TypeScript and JavaScript (vitest, jest or node:test; `tsc --noEmit`), Python (pytest, or
+// Django's runner where the project uses it, under coverage.py; pyright when configured) and, through measure-java.mjs when setup added it, Java (JUnit under
+// JaCoCo; javac). It writes the numbers to .mergegrade-result.json for the upload step: no code,
+// no test names, no output. It always exits 0, so MergeGrade never fails your CI.
 //
 // The measuring logic takes a `system` object (files, commands, environment), so it can be
-// tested without running anything; the last section wires in the real one. It is one file, a
-// section per language, on purpose: the setup pull request commits it with no dependencies.
+// tested without running anything; the last section wires in the real one. It has no
+// dependencies, so the setup pull request commits it as it is.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const VERSION = "3";
+const VERSION = "5";
 const OUT = ".mergegrade-result.json";
 const COVERAGE_TIMEOUT_MS = 15 * 60 * 1000;
 const TYPECHECK_TIMEOUT_MS = 5 * 60 * 1000;
@@ -37,6 +37,7 @@ const SKIPPED_DIR = /(^|\/)(node_modules|dist|build|out|coverage|vendor|venv|sit
  * @typedef {{ totals?: { num_statements?: number, covered_lines?: number, num_branches?: number, covered_branches?: number } } | null} PyReport
  * @typedef {{ dependencies?: object, devDependencies?: object, scripts?: { test?: string } }} PackageJson
  * @typedef {{ env: Record<string, string>, args: string[] }} NodeTestCommand
+ * @typedef {{ runner: string | null, testFiles: number | null, coverage: Coverage, typecheck: Typecheck }} LanguagePart one language, measured
  */
 
 // ── Repository facts: which languages, runner and test files ──
@@ -114,10 +115,7 @@ function inCheckout(file, root) {
  * Coverage from node:test's lcov report, counting the repository's own code only: test files,
  * test folders, dependencies and files outside the checkout are left out, as vitest, jest and
  * coverage.py leave them out.
- * @param {string | null} lcov
- * @param {CommandResult} result the node --test run
- * @param {string} [root]
- * @returns {Coverage}
+ * @param {string | null} lcov @param {CommandResult} result the node --test run @param {string} [root] @returns {Coverage}
  */
 export function coverageFromLcov(lcov, result, root = "") {
   const lines = { covered: 0, total: 0 };
@@ -157,11 +155,8 @@ export function nodeTestCommand(script) {
   return { env, args };
 }
 
-/**
- * vitest measures coverage through a provider package; without one, add the provider that
- * matches the installed vitest, for this run only.
- * @param {System} sys
- */
+/** vitest measures coverage through a provider package; without one, add the provider that
+ *  matches the installed vitest, for this run only. @param {System} sys */
 function ensureVitestCoverage(sys) {
   if (sys.exists("node_modules/@vitest/coverage-v8") || sys.exists("node_modules/@vitest/coverage-istanbul")) return;
   const vitest = jsonObject(sys, "node_modules/vitest/package.json");
@@ -180,11 +175,8 @@ function coverageCommand(sys, runner) {
   return ["--no-install", "vitest", "run", ...options.map((o) => "--coverage." + o)];
 }
 
-/**
- * The test script's `node --test` with node's built-in coverage, reported as lcov to a file
- * and as spec to the log.
- * @param {System} sys @returns {Coverage}
- */
+/** The test script's `node --test` with node's built-in coverage, reported as lcov to a file
+ *  and as spec to the log. @param {System} sys @returns {Coverage} */
 function nodeTestCoverage(sys) {
   const pkg = jsonObject(sys, "package.json") || {};
   const command = nodeTestCommand(String((pkg.scripts && pkg.scripts.test) || ""));
@@ -235,6 +227,9 @@ const INSTALL_TIMEOUT_MS = 3 * 60 * 1000;
  *  @param {PyReport} report @param {CommandResult} result the pytest run @returns {Coverage} */
 export function coverageFromPython(report, result) {
   if (result.status === 5) return { status: "no_tests" };
+  // pytest 2-4 (collection errors, internal or usage error): no test ran, so the lines that
+  // imports alone touched are no coverage.
+  if (result.status !== null && result.status >= 2 && result.status <= 4) return { status: "failed" };
   const t = report && report.totals;
   if (!t || typeof t.num_statements !== "number" || !t.num_statements) return { status: result.error || result.status === null ? "failed" : "no_report" };
   const branches = t.num_branches ? { covered: t.covered_branches, total: t.num_branches } : null;
@@ -260,15 +255,27 @@ function hasCoverageConfig(sys) {
   return mentions("pyproject.toml", "[tool.coverage") || mentions("setup.cfg", "[coverage:") || mentions("tox.ini", "[coverage:");
 }
 
-/** pytest under coverage.py with branch coverage. Unittest-style tests run under pytest too.
+/** The settings module of a project whose own test command is Django's runner (`django test`,
+ *  `manage.py test` or `runtests.py`, in tox.ini or a Makefile), which pytest without
+ *  pytest-django cannot run; null otherwise. @param {System} sys */
+export function djangoTestSettings(sys) {
+  const text = ["tox.ini", "Makefile"].map((f) => sys.readText(f) || "").join("\n");
+  if (!/django[- ]?(admin )?test|manage\.py test|runtests\.py/.test(text)) return null;
+  const found = /DJANGO_SETTINGS_MODULE\s*[=:]\s*["']?([\w.]+)/.exec(text);
+  return found ? found[1] : null;
+}
+
+/** pytest (or Django's runner, above) under coverage.py with branch coverage. Unittest-style tests run under pytest too.
  * @param {System} sys @param {number} tests @returns {Coverage} */
 export function pythonCoverage(sys, tests) {
   if (tests === 0) return { status: "no_tests" };
   const py = pythonOf(sys);
-  ensurePythonModule(sys, py, "pytest");
+  if (!djangoTestSettings(sys)) ensurePythonModule(sys, py, "pytest");
   ensurePythonModule(sys, py, "coverage");
   const scope = hasCoverageConfig(sys) ? [] : ["--source=.", "--omit=" + PY_OMIT];
-  const result = sys.run(py, ["-m", "coverage", "run", "--branch", ...scope, "-m", "pytest"], COVERAGE_TIMEOUT_MS);
+  const django = djangoTestSettings(sys);
+  const runner = django ? ["-m", "django", "test"] : ["-m", "pytest"];
+  const result = sys.run(py, ["-m", "coverage", "run", "--branch", ...scope, ...runner], COVERAGE_TIMEOUT_MS, django ? { DJANGO_SETTINGS_MODULE: django } : undefined);
   sys.run(py, ["-m", "coverage", "json", "-o", PY_COVERAGE], COVERAGE_TIMEOUT_MS);
   return { ...coverageFromPython(jsonObject(sys, PY_COVERAGE), result), passed: result.status === 0 };
 }
@@ -288,6 +295,9 @@ export function typecheckFromPyright(result) {
 
 /** pyright with the project's own settings, against the project's Python. @param {System} sys @returns {Typecheck} */
 export function pyright(sys) {
+  // Like tsc without a tsconfig: with no settings of its own, pyright checks every file, tests
+  // and examples too, against no stubs, and its count says little about the project.
+  if (!sys.exists("pyrightconfig.json") && !(sys.readText("pyproject.toml") || "").includes("[tool.pyright")) return { tool: "pyright", status: "no_config", errors: null };
   const py = pythonOf(sys);
   const args = ["-y", "pyright@1", "--outputjson", ...(py === "python" ? [] : ["--pythonpath", py])];
   return typecheckFromPyright(sys.run("npx", args, TYPECHECK_TIMEOUT_MS));
@@ -314,11 +324,8 @@ export function combineCoverage(parts) {
   return { coverage: { status: "ok", lines: pct(add("lines")), branches: pct(add("branches")) }, testsPassed };
 }
 
-/**
- * One typecheck for the repository. A tool without a config does not count when another
- * ran; errors add up across tools.
- * @param {Typecheck[]} parts
- */
+/** One typecheck for the repository. A tool without a config does not count when another
+ *  ran; errors add up across tools. @param {Typecheck[]} parts */
 export function combineTypecheck(parts) {
   const ran = parts.filter((p) => p.status !== "no_config");
   if (!ran.length) return { tool: parts.map((p) => p.tool).join("+") || null, status: "no_config", errors: null };
@@ -329,15 +336,24 @@ export function combineTypecheck(parts) {
   return { tool, status: "passed", errors: 0 };
 }
 
-/** The result the upload step sends. @param {System} sys */
-export function measure(sys) {
+/** Each language the repository has, measured in the order the workflow runs them: TypeScript
+ *  and JavaScript, Python, then Java when measure-java.mjs is there. @param {System} sys @param {ReturnType<typeof fileFacts>} facts
+ *  @param {((sys: System) => LanguagePart | null) | null} measureJava @returns {LanguagePart[]} */
+function languageParts(sys, facts, measureJava) {
+  const parts = [];
+  if (sys.exists("package.json") || (facts !== null && facts.jsSources + facts.jsTests > 0)) {
+    const runner = detectRunner(jsonObject(sys, "package.json") || {});
+    parts.push({ runner, testFiles: facts && facts.jsTests, coverage: jsCoverage(sys, runner, facts ? facts.jsTests : 1), typecheck: typecheck(sys) });
+  }
+  if (isPython(sys, facts)) parts.push({ runner: djangoTestSettings(sys) ? "django" : "pytest", testFiles: facts && facts.pyTests, coverage: pythonCoverage(sys, facts ? facts.pyTests : 1), typecheck: pyright(sys) });
+  const java = measureJava ? measureJava(sys) : null;
+  return java ? [...parts, java] : parts;
+}
+
+/** The result the upload step sends. @param {System} sys @param {((sys: System) => LanguagePart | null) | null} [measureJava] measure-java.mjs's, when setup committed it */
+export function measure(sys, measureJava = null) {
   const facts = fileFacts(sys.trackedFiles());
-  const js = sys.exists("package.json") || (facts !== null && facts.jsSources + facts.jsTests > 0);
-  const python = isPython(sys, facts);
-  const jsRunner = js ? detectRunner(jsonObject(sys, "package.json") || {}) : null;
-  const runner = [jsRunner, python ? "pytest" : null].filter(Boolean).join("+") || null;
-  const coverages = [...(js ? [jsCoverage(sys, jsRunner, facts ? facts.jsTests : 1)] : []), ...(python ? [pythonCoverage(sys, facts ? facts.pyTests : 1)] : [])];
-  const typechecks = [...(js ? [typecheck(sys)] : []), ...(python ? [pyright(sys)] : [])];
+  const parts = languageParts(sys, facts, measureJava);
   const pr = Number(sys.env.PR_NUMBER);
   return {
     version: VERSION,
@@ -345,10 +361,10 @@ export function measure(sys) {
     pr: Number.isInteger(pr) && pr > 0 ? pr : null,
     install: sys.env.INSTALL_OUTCOME || null,
     pythonInstall: sys.env.PY_INSTALL_OUTCOME || null,
-    runner,
-    testFiles: facts === null ? null : facts.jsTests + facts.pyTests,
-    ...combineCoverage(coverages),
-    typecheck: combineTypecheck(typechecks),
+    runner: parts.map((p) => p.runner).filter(Boolean).join("+") || null,
+    testFiles: facts === null ? null : parts.reduce((n, p) => n + (p.testFiles || 0), 0),
+    ...combineCoverage(parts.map((p) => p.coverage)),
+    typecheck: combineTypecheck(parts.map((p) => p.typecheck)),
   };
 }
 
@@ -390,7 +406,9 @@ const realSystem = {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const result = measure(realSystem);
+    const javaScript = new URL("./measure-java.mjs", import.meta.url);
+    const java = existsSync(javaScript) ? await import(javaScript.href) : null;
+    const result = measure(realSystem, java && java.measureJava);
     writeFileSync(OUT, JSON.stringify(result, null, 2) + "\n");
     console.log("MergeGrade result: " + JSON.stringify(result));
   } catch (err) {
