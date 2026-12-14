@@ -255,11 +255,23 @@ function hasCoverageConfig(sys) {
   return mentions("pyproject.toml", "[tool.coverage") || mentions("setup.cfg", "[coverage:") || mentions("tox.ini", "[coverage:");
 }
 
+/** tox.ini and the Makefile, where a Python project writes its own test command. @param {System} sys */
+const testCommandsText = (sys) => ["tox.ini", "Makefile"].map((f) => sys.readText(f) || "").join("\n");
+
+/** The test labels the project's own `django test` command passes (tox's `{posargs:tests}`
+ *  counts as its default), so the run finds the same tests and not an example app's.
+ *  @param {string} text tox.ini and Makefile @returns {string[]} */
+export function djangoTestLabels(text) {
+  const command = /(?:django[- ]?(?:admin )?test|manage\.py test)\b([^\n]*)/.exec(text);
+  const words = command ? command[1].trim().split(/\s+/) : [];
+  return words.map((w) => w.replace(/^\{posargs:([^}]*)\}$/, "$1")).filter((w) => /^[\w.\/]+$/.test(w));
+}
+
 /** The settings module of a project whose own test command is Django's runner (`django test`,
  *  `manage.py test` or `runtests.py`, in tox.ini or a Makefile), which pytest without
  *  pytest-django cannot run; null otherwise. @param {System} sys */
 export function djangoTestSettings(sys) {
-  const text = ["tox.ini", "Makefile"].map((f) => sys.readText(f) || "").join("\n");
+  const text = testCommandsText(sys);
   if (!/django[- ]?(admin )?test|manage\.py test|runtests\.py/.test(text)) return null;
   const found = /DJANGO_SETTINGS_MODULE\s*[=:]\s*["']?([\w.]+)/.exec(text);
   return found ? found[1] : null;
@@ -276,7 +288,8 @@ export const ranDjangoTests = (result) => /\bRan [1-9]\d* tests?\b/.test(result.
 function pythonRunner(sys) {
   const settings = djangoTestSettings(sys);
   if (!settings) return { name: "pytest", needs: "pytest", args: ["-m", "pytest"], env: undefined, ran: () => true };
-  return { name: "django", needs: null, args: ["-m", "django", "test"], env: { DJANGO_SETTINGS_MODULE: settings }, ran: ranDjangoTests };
+  const args = ["-m", "django", "test", ...djangoTestLabels(testCommandsText(sys))];
+  return { name: "django", needs: null, args, env: { DJANGO_SETTINGS_MODULE: settings }, ran: ranDjangoTests };
 }
 
 /** The project's Python tests under coverage.py with branch coverage. Unittest-style tests run under pytest too.
